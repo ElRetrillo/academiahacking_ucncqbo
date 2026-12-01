@@ -10,21 +10,10 @@ async def lifespan(app: FastAPI):
     # Automatically create tables if they do not exist
     await init_db()
     
-    # If the database is empty (no challenges seeded), run the seeding script automatically
-    from app.database import AsyncSessionLocal
-    from app.models.challenge import Challenge
-    from sqlalchemy import select
-    
+    # Idempotently seed / upsert challenges on every startup
     try:
-        async with AsyncSessionLocal() as db:
-            result = await db.execute(select(Challenge).limit(1))
-            has_challenges = result.first() is not None
-        
-        if not has_challenges:
-            from seed import seed
-            print("No challenges found in the database. Running automatic seeding...")
-            await seed()
-            print("Automatic seeding completed successfully.")
+        from seed import seed
+        await seed()
     except Exception as e:
         print(f"Warning: Auto-seeding check failed or was skipped: {e}")
 

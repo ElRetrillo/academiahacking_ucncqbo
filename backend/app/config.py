@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Security & Auth
     JWT_SECRET: str = "change-this-in-production-super-secret-ctf-key-2026"
     JWT_ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 4  # 4 hours
     
     # CORS: Allowed origins for Vercel & local development
     CORS_ORIGINS: Union[List[str], str] = [

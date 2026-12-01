@@ -16,6 +16,36 @@ class LoginRequest(BaseModel):
 
 
 class TokenResponse(BaseModel):
-    access_token: str
+    access_token: Optional[str] = None
     token_type: str = "bearer"
-    user: UserProfile
+    user: Optional[UserProfile] = None
+    mfa_required: bool = False
+    mfa_token: Optional[str] = None
+
+
+class MfaVerifyRequest(BaseModel):
+    mfa_token: str = Field(..., min_length=1)
+    code: str = Field(..., min_length=4, max_length=32)
+
+
+class MfaSetupResponse(BaseModel):
+    secret: str
+    otpauth_uri: str
+
+
+class MfaEnableRequest(BaseModel):
+    code: str = Field(..., min_length=6, max_length=16)
+
+
+class MfaEnableResponse(BaseModel):
+    mfa_enabled: bool = True
+    backup_codes: list[str]
+
+
+class MfaDisableRequest(BaseModel):
+    password: str = Field(..., min_length=1)
+    code: Optional[str] = None
+
+
+class MfaDisableResponse(BaseModel):
+    mfa_enabled: bool = False

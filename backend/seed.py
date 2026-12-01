@@ -1,11 +1,11 @@
 import asyncio
 from datetime import datetime, timezone
+from typing import Optional
 from sqlalchemy import select
-from app.database import engine, AsyncSessionLocal, init_db
-from app.models.user import User
+from sqlalchemy.ext.asyncio import AsyncSession
+from app.database import AsyncSessionLocal, init_db
 from app.models.challenge import Challenge
-from app.models.solve import Solve, Submission
-from app.services.security import hash_password, hash_flag
+from app.services.security import hash_flag
 from app.config import settings
 
 CHALLENGES_DATA = [
@@ -130,10 +130,9 @@ CHALLENGES_DATA = [
         "target_url": "/web-011/",
         "hints": "Use ?cmd=cat+/flag.txt to dump the target flag.",
     },
+    # ── 20 Local Challenges (ElRetrillo/retos_ctf) ────────────────────────────
+    # Web (4)
     {
-        # First "local" challenge: downloaded from the public challenge repo and
-        # run by the participant with Docker via the EclipSec CLI. No public
-        # target_url — it is served on the player's own localhost:8080.
         "slug": "web-sqli-001",
         "title": "Login Bypass",
         "category": "web",
@@ -147,140 +146,334 @@ CHALLENGES_DATA = [
         "repository": settings.CHALLENGES_REPOSITORY,
         "path": "web/sqli-001",
     },
+    {
+        "slug": "web-idor-002",
+        "title": "Expedientes Corporativos (IDOR)",
+        "category": "web",
+        "difficulty": "EASY",
+        "points": 150,
+        "version": "1.0",
+        "flag": "EclipSec{1d0r_un4uth0r1z3d_d0c_4cc3ss_4c21}",
+        "description": "Explota una referencia directa insegura a objetos (IDOR) en el gestor de expedientes internos para acceder a un documento restringido.",
+        "target_url": None,
+        "hints": "Observa los identificadores numéricos o parámetros de consulta al solicitar un expediente.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "web/idor-002",
+    },
+    {
+        "slug": "web-jwt-003",
+        "title": "Token de Sesión Forjado",
+        "category": "web",
+        "difficulty": "MEDIUM",
+        "points": 250,
+        "version": "1.0",
+        "flag": "EclipSec{jwt_cl41m_3sc4l4t10n_pwn3d_7b19}",
+        "description": "Analiza un JWT emitido por la aplicación y encuentra la falla en su verificación o secreto para escalar privilegios.",
+        "target_url": None,
+        "hints": "Inspecciona el header y payload del JWT; verifica algoritmos débiles o secretos predecibles.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "web/jwt-003",
+    },
+    {
+        "slug": "web-ssti-004",
+        "title": "Motor de Plantillas (SSTI)",
+        "category": "web",
+        "difficulty": "HARD",
+        "points": 400,
+        "version": "1.0",
+        "flag": "EclipSec{j1nj42_sst1_r3m0t3_r34d_e502}",
+        "description": "Aprovecha una inyección en plantillas Jinja2 del lado del servidor para leer archivos sensibles en el contenedor.",
+        "target_url": None,
+        "hints": "Prueba expresiones como {{7*7}} y navega por __class__.__mro__ o config.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "web/ssti-004",
+    },
+    # Crypto (4)
+    {
+        "slug": "crypto-xor-001",
+        "title": "Llave Repetida (XOR)",
+        "category": "crypto",
+        "difficulty": "EASY",
+        "points": 100,
+        "version": "1.0",
+        "flag": "EclipSec{x0r_r3p34t1ng_k3y_cr4ck3d_11a4}",
+        "description": "Recupera el texto plano y la llave utilizada en un cifrado XOR de clave repetida.",
+        "target_url": None,
+        "hints": "Aprovecha el formato conocido 'EclipSec{' o análisis de frecuencia por longitud de clave.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "crypto/xor-001",
+    },
+    {
+        "slug": "crypto-rsa-002",
+        "title": "Primos Cercanos (RSA Fermat)",
+        "category": "crypto",
+        "difficulty": "MEDIUM",
+        "points": 200,
+        "version": "1.0",
+        "flag": "EclipSec{f3rm4t_f4ct0r_rs4_br0k3n_88d3}",
+        "description": "Factoriza un módulo RSA cuyos primos p y q fueron generados demasiado cerca entre sí.",
+        "target_url": None,
+        "hints": "Aplica el método de factorización de Fermat comenzando desde isqrt(n).",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "crypto/rsa-002",
+    },
+    {
+        "slug": "crypto-ecb-003",
+        "title": "Oráculo de Bloques (AES-ECB)",
+        "category": "crypto",
+        "difficulty": "MEDIUM",
+        "points": 250,
+        "version": "1.0",
+        "flag": "EclipSec{43s_3cb_bl0ck_shuffl3_m4st3r_39f1}",
+        "description": "Explota el modo determinista AES-ECB manipulando o descubriendo bloques cifrados byte a byte.",
+        "target_url": None,
+        "hints": "Controla el padding del prefijo para alinear un byte desconocido al final de un bloque.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "crypto/ecb-003",
+    },
+    {
+        "slug": "crypto-prng-004",
+        "title": "Semilla Predecible (PRNG)",
+        "category": "crypto",
+        "difficulty": "HARD",
+        "points": 350,
+        "version": "1.0",
+        "flag": "EclipSec{prng_t1m3st4mp_s33d_r3c0v3r3d_62c8}",
+        "description": "Reconstruye la secuencia pseudoaleatoria derivada de un timestamp de generación para descifrar el mensaje.",
+        "target_url": None,
+        "hints": "Busca el rango de tiempo aproximado en los metadatos y prueba semillas enteras.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "crypto/prng-004",
+    },
+    # Forensics (4)
+    {
+        "slug": "forensics-headers-001",
+        "title": "Evidencia Corrupta (Magic Bytes)",
+        "category": "forensics",
+        "difficulty": "EASY",
+        "points": 100,
+        "version": "1.0",
+        "flag": "EclipSec{m4g1c_byt3s_r3st0r3d_f0r3ns1cs_2a90}",
+        "description": "Repara la cabecera dañada de un archivo de evidencia forense para poder visualizar su contenido.",
+        "target_url": None,
+        "hints": "Inspecciona los primeros bytes con xxd o hexedit y compáralos con firmas estándar.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "forensics/headers-001",
+    },
+    {
+        "slug": "forensics-logs-002",
+        "title": "Exfiltración en Logs HTTP",
+        "category": "forensics",
+        "difficulty": "EASY",
+        "points": 150,
+        "version": "1.0",
+        "flag": "EclipSec{l0g_4n4lys1s_3xf1l_d3t3ct3d_5d74}",
+        "description": "Analiza registros de acceso HTTP para identificar tráfico anómalo y reconstruir los datos exfiltrados.",
+        "target_url": None,
+        "hints": "Filtra por códigos de estado, User-Agents o parámetros codificados en las URLs.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "forensics/logs-002",
+    },
+    {
+        "slug": "forensics-meta-003",
+        "title": "Rastro Oculto en Artefacto",
+        "category": "forensics",
+        "difficulty": "MEDIUM",
+        "points": 200,
+        "version": "1.0",
+        "flag": "EclipSec{h1dd3n_m3t4d4t4_tr41l_f0und_9c12}",
+        "description": "Extrae información oculta en metadatos y capas internas de un artefacto digital.",
+        "target_url": None,
+        "hints": "Revisa metadatos EXIF/comentarios, strings y posibles archivos adjuntos.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "forensics/meta-003",
+    },
+    {
+        "slug": "forensics-mem-004",
+        "title": "Volcado de Memoria de Proceso",
+        "category": "forensics",
+        "difficulty": "HARD",
+        "points": 350,
+        "version": "1.0",
+        "flag": "EclipSec{m3m0ry_dump_4rt1f4ct_hunt3r_7e45}",
+        "description": "Investiga un volcado de memoria de proceso para localizar secretos residuales en el heap o stack.",
+        "target_url": None,
+        "hints": "Busca estructuras de sesión, variables de entorno o cadenas codificadas dentro del dump.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "forensics/mem-004",
+    },
+    # Pwn (4)
+    {
+        "slug": "pwn-overflow-001",
+        "title": "Sobreescritura en Pila",
+        "category": "pwn",
+        "difficulty": "EASY",
+        "points": 150,
+        "version": "1.0",
+        "flag": "EclipSec{st4ck_v4r_0v3rwr1t3_pwn101_4f18}",
+        "description": "Desborda un buffer en la pila para sobreescribir la variable de control adyacente y desbloquear la flag.",
+        "target_url": None,
+        "hints": "Calcula el padding exacto entre el buffer y la variable objetivo en little-endian.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "pwn/overflow-001",
+    },
+    {
+        "slug": "pwn-format-002",
+        "title": "Fuga con Format String",
+        "category": "pwn",
+        "difficulty": "MEDIUM",
+        "points": 250,
+        "version": "1.0",
+        "flag": "EclipSec{f0rm4t_str1ng_st4ck_l34k_83b2}",
+        "description": "Explota una vulnerabilidad de cadena de formato para filtrar direcciones y secretos de la pila.",
+        "target_url": None,
+        "hints": "Prueba especificadores como %p o %x y reconstruye los bytes filtrados.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "pwn/format-002",
+    },
+    {
+        "slug": "pwn-int-003",
+        "title": "Desbordamiento de Entero",
+        "category": "pwn",
+        "difficulty": "MEDIUM",
+        "points": 300,
+        "version": "1.0",
+        "flag": "EclipSec{1nt3g3r_wr4p_4r0und_v4ult_19d6}",
+        "description": "Abusa de un desbordamiento aritmético de enteros con signo/sin signo para evadir la validación de saldo.",
+        "target_url": None,
+        "hints": "Evalúa los límites de enteros de 32 bits y operaciones que producen wrap-around.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "pwn/int-003",
+    },
+    {
+        "slug": "pwn-ret2win-004",
+        "title": "Redirección de Flujo (ret2win)",
+        "category": "pwn",
+        "difficulty": "HARD",
+        "points": 450,
+        "version": "1.0",
+        "flag": "EclipSec{r3t2w1n_c0ntr0l_fl0w_h1j4ck_c077}",
+        "description": "Secuestra la dirección de retorno en la pila para redirigir la ejecución hacia la función secreta win().",
+        "target_url": None,
+        "hints": "Determina el offset hasta RIP/EIP y ten en cuenta la alineación de pila en x86_64.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "pwn/ret2win-004",
+    },
+    # Misc (4)
+    {
+        "slug": "misc-encoding-001",
+        "title": "Capas de Codificación",
+        "category": "misc",
+        "difficulty": "EASY",
+        "points": 100,
+        "version": "1.0",
+        "flag": "EclipSec{m4tr10shk4_d3c0d3r_ch4mp_31a9}",
+        "description": "Decodifica sistemáticamente múltiples capas anidadas de representación de datos hasta revelar la flag.",
+        "target_url": None,
+        "hints": "Identifica cada formato (Base64, Hex, Base32, ROT13) en orden inverso.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "misc/encoding-001",
+    },
+    {
+        "slug": "misc-git-002",
+        "title": "Secreto en el Historial Git",
+        "category": "misc",
+        "difficulty": "EASY",
+        "points": 150,
+        "version": "1.0",
+        "flag": "EclipSec{g1t_h1st0ry_n3v3r_f0rg3ts_6b82}",
+        "description": "Inspecciona el historial de commits y ramas ocultas de un repositorio Git para recuperar credenciales eliminadas.",
+        "target_url": None,
+        "hints": "Usa git log --all -p, git reflog o git show sobre commits anteriores.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "misc/git-002",
+    },
+    {
+        "slug": "misc-jail-003",
+        "title": "Motor de Reglas Restringido",
+        "category": "misc",
+        "difficulty": "MEDIUM",
+        "points": 250,
+        "version": "1.0",
+        "flag": "EclipSec{f1lt3r_byp4ss_rul3_3ng1n3_94e1}",
+        "description": "Evade los filtros de un entorno de evaluación restringido para acceder al archivo de la flag.",
+        "target_url": None,
+        "hints": "Explora introspección de objetos, atributos permitidos o codificaciones alternativas.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "misc/jail-003",
+    },
+    {
+        "slug": "misc-automation-004",
+        "title": "Automatización contra Reloj",
+        "category": "misc",
+        "difficulty": "HARD",
+        "points": 350,
+        "version": "1.0",
+        "flag": "EclipSec{scr1pt1ng_4ut0m4t10n_sp33d_0d53}",
+        "description": "Escribe un script cliente capaz de resolver una serie de desafíos dinámicos dentro del límite de tiempo.",
+        "target_url": None,
+        "hints": "Automatiza el protocolo de conexión con Python (sockets/httpx) evitando intervención manual.",
+        "repository": settings.CHALLENGES_REPOSITORY,
+        "path": "misc/automation-004",
+    },
 ]
 
-DEMO_USERS = [
-    {"username": "vortex_hacker", "email": "vortex@example.com", "nationality": "CL", "password": "password123"},
-    {"username": "cyber_pampa", "email": "pampa@example.com", "nationality": "AR", "password": "password123"},
-    {"username": "inca_sec", "email": "incasec@example.com", "nationality": "PE", "password": "password123"},
-    {"username": "aztec_guard", "email": "aztec@example.com", "nationality": "MX", "password": "password123"},
-    {"username": "iberian_pwn", "email": "iberian@example.com", "nationality": "ES", "password": "password123"},
-]
+
+async def _upsert_challenges(db: AsyncSession) -> None:
+    print("Seeding CTF challenges...")
+    for ch_data in CHALLENGES_DATA:
+        res = await db.execute(select(Challenge).where(Challenge.slug == ch_data["slug"]))
+        existing_ch = res.scalar_one_or_none()
+        flag_hash = hash_flag(ch_data["flag"])
+        if not existing_ch:
+            ch = Challenge(
+                slug=ch_data["slug"],
+                title=ch_data["title"],
+                category=ch_data["category"],
+                difficulty=ch_data["difficulty"],
+                points=ch_data["points"],
+                flag=ch_data["flag"],
+                flag_hash=flag_hash,
+                description=ch_data["description"],
+                target_url=ch_data.get("target_url"),
+                hints=ch_data.get("hints"),
+                version=ch_data.get("version", "1.0"),
+                repository=ch_data.get("repository"),
+                path=ch_data.get("path"),
+                is_active=True,
+                solves_count=0,
+                created_at=datetime.now(timezone.utc),
+            )
+            db.add(ch)
+            print(f"  + Added challenge: {ch_data['slug']} - {ch_data['title']} ({ch_data['points']} pts)")
+        else:
+            existing_ch.title = ch_data["title"]
+            existing_ch.category = ch_data["category"]
+            existing_ch.difficulty = ch_data["difficulty"]
+            existing_ch.points = ch_data["points"]
+            existing_ch.flag = ch_data["flag"]
+            existing_ch.flag_hash = flag_hash
+            existing_ch.description = ch_data["description"]
+            existing_ch.target_url = ch_data.get("target_url")
+            existing_ch.hints = ch_data.get("hints")
+            existing_ch.version = ch_data.get("version", "1.0")
+            existing_ch.repository = ch_data.get("repository")
+            existing_ch.path = ch_data.get("path")
+            existing_ch.is_active = True
+            print(f"  ✓ Upserted challenge: {ch_data['slug']}")
+    await db.commit()
 
 
-async def seed():
+async def seed(db: Optional[AsyncSession] = None):
+    if db is not None:
+        await _upsert_challenges(db)
+        return
+
     print("Initializing database tables...")
     await init_db()
 
-    async with AsyncSessionLocal() as db:
-        # 1. Seed Admin User (Disabled: first registered user becomes admin)
-        # admin_res = await db.execute(select(User).where(User.username == settings.ADMIN_USERNAME))
-        # admin = admin_res.scalar_one_or_none()
-        # if not admin:
-        #     print(f"Creating default admin account: {settings.ADMIN_USERNAME} ({settings.ADMIN_EMAIL})")
-        #     admin = User(
-        #         username=settings.ADMIN_USERNAME,
-        #         email=settings.ADMIN_EMAIL,
-        #         hashed_password=hash_password(settings.ADMIN_PASSWORD),
-        #         role="admin",
-        #         nationality="CL",
-        #         score=0,
-        #         is_active=True,
-        #         created_at=datetime.now(timezone.utc),
-        #         last_connected_at=datetime.now(timezone.utc),
-        #     )
-        #     db.add(admin)
-        #     await db.commit()
-        #     print("✓ Admin user created.")
-        # else:
-        #     print("✓ Admin user already exists.")
-
-        # 2. Seed Challenges
-        print("Seeding CTF challenges...")
-        for ch_data in CHALLENGES_DATA:
-            res = await db.execute(select(Challenge).where(Challenge.slug == ch_data["slug"]))
-            existing_ch = res.scalar_one_or_none()
-            if not existing_ch:
-                ch = Challenge(
-                    slug=ch_data["slug"],
-                    title=ch_data["title"],
-                    category=ch_data["category"],
-                    difficulty=ch_data["difficulty"],
-                    points=ch_data["points"],
-                    flag=ch_data["flag"],
-                    flag_hash=hash_flag(ch_data["flag"]),
-                    description=ch_data["description"],
-                    target_url=ch_data.get("target_url"),
-                    hints=ch_data.get("hints"),
-                    version=ch_data.get("version", "1.0"),
-                    repository=ch_data.get("repository"),
-                    path=ch_data.get("path"),
-                    is_active=True,
-                    solves_count=0,
-                    created_at=datetime.now(timezone.utc),
-                )
-                db.add(ch)
-                print(f"  + Added challenge: {ch_data['slug']} - {ch_data['title']} ({ch_data['points']} pts)")
-            else:
-                print(f"  ✓ Challenge {ch_data['slug']} already exists.")
-        await db.commit()
-
-        # 3. Seed Demo Users (Disabled: database starts with 0 users)
-        # print("Seeding demo players...")
-        # created_users = []
-        # for user_data in DEMO_USERS:
-        #     res = await db.execute(select(User).where(User.username == user_data["username"]))
-        #     existing_u = res.scalar_one_or_none()
-        #     if not existing_u:
-        #         u = User(
-        #             username=user_data["username"],
-        #             email=user_data["email"],
-        #             hashed_password=hash_password(user_data["password"]),
-        #             nationality=user_data["nationality"],
-        #             role="user",
-        #             score=0,
-        #             is_active=True,
-        #             created_at=datetime.now(timezone.utc),
-        #             last_connected_at=datetime.now(timezone.utc),
-        #         )
-        #         db.add(u)
-        #         await db.commit()
-        #         await db.refresh(u)
-        #         created_users.append(u)
-        #         print(f"  + Added demo player: {u.username} [{u.nationality}]")
-        #     else:
-        #         created_users.append(existing_u)
-        #
-        # # 4. Simulate a few initial solves for demo users
-        # web_001_res = await db.execute(select(Challenge).where(Challenge.slug == "web-001"))
-        # web_001 = web_001_res.scalar_one_or_none()
-        # web_002_res = await db.execute(select(Challenge).where(Challenge.slug == "web-002"))
-        # web_002 = web_002_res.scalar_one_or_none()
-        #
-        # if web_001 and created_users:
-        #     for player in created_users[:3]:
-        #         solve_check = await db.execute(
-        #             select(Solve).where(Solve.user_id == player.id, Solve.challenge_id == web_001.id)
-        #         )
-        #         if not solve_check.scalar_one_or_none():
-        #             solve = Solve(
-        #                 user_id=player.id,
-        #                 challenge_id=web_001.id,
-        #                 points_awarded=web_001.points,
-        #                 solved_at=datetime.now(timezone.utc),
-        #             )
-        #             db.add(solve)
-        #             player.score += web_001.points
-        #             web_001.solves_count += 1
-        #     await db.commit()
-        #
-        # if web_002 and len(created_users) >= 2:
-        #     top_player = created_users[0]
-        #     solve_check = await db.execute(
-        #         select(Solve).where(Solve.user_id == top_player.id, Solve.challenge_id == web_002.id)
-        #     )
-        #     if not solve_check.scalar_one_or_none():
-        #         solve = Solve(
-        #             user_id=top_player.id,
-        #             challenge_id=web_002.id,
-        #             points_awarded=web_002.points,
-        #             solved_at=datetime.now(timezone.utc),
-        #         )
-        #         db.add(solve)
-        #         top_player.score += web_002.points
-        #         web_002.solves_count += 1
-        #     await db.commit()
-
+    async with AsyncSessionLocal() as session:
+        await _upsert_challenges(session)
         print("Seeding completed successfully!")
 
 

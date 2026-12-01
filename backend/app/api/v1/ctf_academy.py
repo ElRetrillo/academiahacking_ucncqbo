@@ -3,24 +3,30 @@ Adapter endpoint: POST /api/ctf-academy
 
 Implements the action-based contract consumed by the EclipSec frontend.
 
-Request:  { action: str, username?, password?, challengeId?, flag? }
+Request:  { action: str, username?, password?, challengeId?, flag?, ... }
 Response: { ok: bool, message: str, token?: str, data?: CtfAcademyData }
 """
 
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Optional, Union
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
-from sqlalchemy import func, select, desc
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models.challenge import Challenge
 from app.models.solve import Solve
 from app.models.user import User
-from app.schemas.auth import LoginRequest, RegisterRequest
+from app.schemas.auth import (
+    LoginRequest,
+    RegisterRequest,
+    MfaVerifyRequest,
+    MfaEnableRequest,
+    MfaDisableRequest,
+)
+from app.schemas.user import UserUpdate, parse_skills_json
 from app.services.auth_service import AuthService
 from app.services.challenge_service import ChallengeService
 from app.services.user_service import UserService
@@ -34,11 +40,32 @@ router = APIRouter(tags=["CTF Academy"])
 # ─────────────────────────────────────────────────────────────────────────────
 
 class CtfAcademyRequest(BaseModel):
-    action: str = Field(..., description="Action: login | register | logout | state | complete")
+    action: str = Field(..., description="Action: login | verify_mfa | mfa_setup | mfa_enable | mfa_disable | register | logout | state | complete | update_profile")
     username: Optional[str] = None
     password: Optional[str] = None
     challengeId: Optional[str] = None
     flag: Optional[str] = None
+    mfaToken: Optional[str] = None
+    mfa_token: Optional[str] = None
+    code: Optional[str] = None
+    full_name: Optional[str] = None
+    fullName: Optional[str] = None
+    headline: Optional[str] = None
+    bio: Optional[str] = None
+    avatar_url: Optional[str] = None
+    avatarUrl: Optional[str] = None
+    nationality: Optional[str] = None
+    skills: Optional[Union[list[str], str]] = None
+    github_url: Optional[str] = None
+    githubUrl: Optional[str] = None
+    linkedin_url: Optional[str] = None
+    linkedinUrl: Optional[str] = None
+    website_url: Optional[str] = None
+    websiteUrl: Optional[str] = None
+    current_password: Optional[str] = None
+    currentPassword: Optional[str] = None
+    new_password: Optional[str] = None
+    newPassword: Optional[str] = None
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -108,38 +135,34 @@ async def build_academy_state(db: AsyncSession, user: Optional[User]) -> dict:
         completed_ids = [str(s.challenge_id) for s in solves]
         completion_times = {str(s.challenge_id): int(s.solved_at.timestamp() * 1000) for s in solves}
 
-        total_res = await db.execute(
-            select(func.count()).select_from(Challenge).where(Challenge.is_active.is_(True))
-        )
-        total_challenges: int = total_res.scalar() or 0
+        metrics = await UserService.get_user_profile_metrics(db, user)
+        total_challenges: int = metrics["total_challenges"]
         completed_at_ts = None
         if total_challenges > 0 and len(completed_ids) >= total_challenges and solves:
             completed_at_ts = int(solves[-1].solved_at.timestamp() * 1000)
 
-        # Compute Global Leaderboard Rank: "Sin clasificar" if 0 pts or 0 solves or admin
-        global_rank = "Sin clasificar"
-        if user.role == "user" and user.score > 0 and len(completed_ids) > 0:
-            active_solvers_subquery = (
-                select(Solve.user_id)
-                .group_by(Solve.user_id)
-                .subquery()
-            )
-            
-            rank_query = (
-                select(User.id)
-                .join(active_solvers_subquery, User.id == active_solvers_subquery.c.user_id)
-                .where(User.is_active == True, User.role == "user", User.score > 0)
-                .order_by(desc(User.score), User.created_at.asc())
-            )
-            
-            rank_res = await db.execute(rank_query)
-            ranked_user_ids = [row[0] for row in rank_res.all()]
-            try:
-                global_rank = ranked_user_ids.index(user.id) + 1
-            except ValueError:
-                global_rank = "Sin clasificar"
-
-        rank_name = UserService.get_rank_name(user.score)
+        global_rank = metrics["global_rank"]
+        rank_name = metrics["rank_name"]
+        next_rank_name = metrics["next_rank_name"]
+        next_rank_points = metrics["next_rank_points"]
+        skills = parse_skills_json(user.skills)
+        solves_by_category = [item.model_dump() for item in metrics["solves_by_category"]]
+        recent_solves = [
+            {
+                "challenge_title": item.challenge_title,
+                "challengeTitle": item.challenge_title,
+                "category": item.category,
+                "difficulty": item.difficulty,
+                "points_awarded": item.points_awarded,
+                "pointsAwarded": item.points_awarded,
+                "solved_at": int(item.solved_at.timestamp() * 1000),
+                "solvedAt": int(item.solved_at.timestamp() * 1000),
+            }
+            for item in metrics["recent_solves"]
+        ]
+        badges = [item.model_dump() for item in metrics["badges"]]
+        created_ms = int(user.created_at.timestamp() * 1000)
+        last_conn_ms = int(user.last_connected_at.timestamp() * 1000)
 
         current_user_data = {
             "id": user.id,
@@ -148,17 +171,45 @@ async def build_academy_state(db: AsyncSession, user: Optional[User]) -> dict:
             "role": user.role,
             "nationality": user.nationality,
             "score": user.score,
+            "mfaEnabled": bool(user.mfa_enabled),
+            "mfa_enabled": bool(user.mfa_enabled),
+            "fullName": user.full_name,
+            "full_name": user.full_name,
+            "headline": user.headline,
+            "bio": user.bio,
+            "avatarUrl": user.avatar_url,
+            "avatar_url": user.avatar_url,
+            "skills": skills,
+            "githubUrl": user.github_url,
+            "github_url": user.github_url,
+            "linkedinUrl": user.linkedin_url,
+            "linkedin_url": user.linkedin_url,
+            "websiteUrl": user.website_url,
+            "website_url": user.website_url,
             "rankName": rank_name,
             "rank_name": rank_name,
+            "nextRankName": next_rank_name,
+            "next_rank_name": next_rank_name,
+            "nextRankPoints": next_rank_points,
+            "next_rank_points": next_rank_points,
+            "totalChallenges": total_challenges,
+            "total_challenges": total_challenges,
             "globalRank": global_rank,
             "global_rank": global_rank,
-            "createdAt": int(user.created_at.timestamp() * 1000),
-            "created_at": int(user.created_at.timestamp() * 1000),
-            "startedAt": int(user.created_at.timestamp() * 1000),
+            "createdAt": created_ms,
+            "created_at": created_ms,
+            "lastConnectedAt": last_conn_ms,
+            "last_connected_at": last_conn_ms,
+            "startedAt": created_ms,
             "completedChallengeIds": completed_ids,
             "completionTimes": completion_times,
             "solvesCount": len(completed_ids),
             "solves_count": len(completed_ids),
+            "solvesByCategory": solves_by_category,
+            "solves_by_category": solves_by_category,
+            "recentSolves": recent_solves,
+            "recent_solves": recent_solves,
+            "badges": badges,
             **({"completedAt": completed_at_ts} if completed_at_ts else {}),
         }
         session_data = {
@@ -168,6 +219,10 @@ async def build_academy_state(db: AsyncSession, user: Optional[User]) -> dict:
             "role": user.role,
             "nationality": user.nationality,
             "score": user.score,
+            "mfaEnabled": bool(user.mfa_enabled),
+            "mfa_enabled": bool(user.mfa_enabled),
+            "avatarUrl": user.avatar_url,
+            "avatar_url": user.avatar_url,
             "isLoggedIn": True,
             "is_logged_in": True,
             "user": current_user_data,
@@ -187,7 +242,7 @@ def extract_bearer_token(request: Request) -> Optional[str]:
 
 
 async def get_user_from_token(token: str, db: AsyncSession) -> Optional[User]:
-    user_id = decode_token(token)
+    user_id = decode_token(token, expected_scope="access")
     if not user_id:
         return None
     result = await db.execute(
@@ -198,6 +253,32 @@ async def get_user_from_token(token: str, db: AsyncSession) -> Optional[User]:
         user.last_connected_at = datetime.now(timezone.utc)
         await db.commit()
     return user
+
+
+def _build_user_update(body: CtfAcademyRequest) -> UserUpdate:
+    fields = body.model_fields_set
+    kwargs: dict[str, Any] = {}
+
+    alias_pairs = [
+        ("full_name", "fullName"),
+        ("avatar_url", "avatarUrl"),
+        ("github_url", "githubUrl"),
+        ("linkedin_url", "linkedinUrl"),
+        ("website_url", "websiteUrl"),
+        ("current_password", "currentPassword"),
+        ("new_password", "newPassword"),
+    ]
+    for snake, camel in alias_pairs:
+        if snake in fields:
+            kwargs[snake] = getattr(body, snake)
+        elif camel in fields:
+            kwargs[snake] = getattr(body, camel)
+
+    for plain in ("nationality", "headline", "bio", "skills"):
+        if plain in fields:
+            kwargs[plain] = getattr(body, plain)
+
+    return UserUpdate(**kwargs)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -237,7 +318,7 @@ async def ctf_academy_handler(
                 return r(409, err_resp("Ese usuario ya existe."))
             return r(500, err_resp("Error interno al registrar."))
 
-        new_token = create_access_token(subject=user.id)
+        new_token = create_access_token(subject=user.id, scope="access")
         data = await build_academy_state(db, user)
         return r(200, ok_resp("Usuario creado. ¡Bienvenido a la Academia!", token=new_token, data=data))
 
@@ -259,11 +340,124 @@ async def ctf_academy_handler(
                 return r(403, err_resp("Tu cuenta está suspendida."))
             return r(401, err_resp("Usuario o contraseña incorrectos."))
 
-        user_id = decode_token(token_resp.access_token)
+        if token_resp.mfa_required:
+            return r(
+                200,
+                {
+                    "ok": True,
+                    "message": "Se requiere código MFA.",
+                    "mfaRequired": True,
+                    "mfaToken": token_resp.mfa_token,
+                },
+            )
+
+        user_id = decode_token(token_resp.access_token or "", expected_scope="access")
         result = await db.execute(select(User).where(User.id == user_id))
         user = result.scalar_one_or_none()
         data = await build_academy_state(db, user)
         return r(200, ok_resp("Sesión iniciada.", token=token_resp.access_token, data=data))
+
+    # ── verify_mfa ────────────────────────────────────────────────────────────
+    if action == "verify_mfa":
+        mfa_token = (body.mfaToken or body.mfa_token or "").strip()
+        code = (body.code or "").strip()
+        if not mfa_token or not code:
+            return r(400, err_resp("Token MFA y código son requeridos."))
+
+        try:
+            token_resp = await AuthService.verify_mfa_login(
+                db, MfaVerifyRequest(mfa_token=mfa_token, code=code)
+            )
+        except HTTPException as exc:
+            return r(exc.status_code, err_resp(str(exc.detail)))
+
+        user_id = decode_token(token_resp.access_token or "", expected_scope="access")
+        result = await db.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        data = await build_academy_state(db, user)
+        return r(200, ok_resp("Sesión iniciada con MFA.", token=token_resp.access_token, data=data))
+
+    # ── mfa_setup ─────────────────────────────────────────────────────────────
+    if action == "mfa_setup":
+        user = await get_user_from_token(token, db) if token else None
+        if not user:
+            return r(401, err_resp("Debes iniciar sesión."))
+
+        setup_resp = await AuthService.setup_mfa(db, user)
+        return r(
+            200,
+            {
+                "ok": True,
+                "message": "Secreto MFA generado.",
+                "secret": setup_resp.secret,
+                "otpauthUri": setup_resp.otpauth_uri,
+                "otpauth_uri": setup_resp.otpauth_uri,
+            },
+        )
+
+    # ── mfa_enable ────────────────────────────────────────────────────────────
+    if action == "mfa_enable":
+        user = await get_user_from_token(token, db) if token else None
+        if not user:
+            return r(401, err_resp("Debes iniciar sesión."))
+
+        code = (body.code or "").strip()
+        if not code:
+            return r(400, err_resp("Código TOTP requerido."))
+
+        try:
+            enable_resp = await AuthService.enable_mfa(db, user, MfaEnableRequest(code=code))
+        except HTTPException as exc:
+            return r(exc.status_code, err_resp(str(exc.detail)))
+
+        data = await build_academy_state(db, user)
+        return r(
+            200,
+            {
+                "ok": True,
+                "message": "MFA activado.",
+                "backupCodes": enable_resp.backup_codes,
+                "backup_codes": enable_resp.backup_codes,
+                "data": data,
+            },
+        )
+
+    # ── mfa_disable ───────────────────────────────────────────────────────────
+    if action == "mfa_disable":
+        user = await get_user_from_token(token, db) if token else None
+        if not user:
+            return r(401, err_resp("Debes iniciar sesión."))
+
+        password = body.password or ""
+        if not password:
+            return r(400, err_resp("Contraseña actual requerida."))
+
+        code = body.code.strip() if body.code else None
+        try:
+            await AuthService.disable_mfa(db, user, MfaDisableRequest(password=password, code=code))
+        except HTTPException as exc:
+            return r(exc.status_code, err_resp(str(exc.detail)))
+
+        data = await build_academy_state(db, user)
+        return r(200, ok_resp("MFA desactivado.", data=data))
+
+    # ── update_profile ────────────────────────────────────────────────────────
+    if action == "update_profile":
+        user = await get_user_from_token(token, db) if token else None
+        if not user:
+            return r(401, err_resp("Debes iniciar sesión."))
+
+        try:
+            update_req = _build_user_update(body)
+            await AuthService.update_profile(db, user, update_req)
+        except ValidationError as exc:
+            first_msg = exc.errors()[0].get("msg", "Datos inválidos.") if exc.errors() else "Datos inválidos."
+            return r(400, err_resp(first_msg))
+        except HTTPException as exc:
+            return r(exc.status_code, err_resp(str(exc.detail)))
+
+        data = await build_academy_state(db, user)
+        return r(200, ok_resp("Perfil actualizado.", data=data))
 
     # ── logout ────────────────────────────────────────────────────────────────
     if action == "logout":

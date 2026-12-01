@@ -9,6 +9,7 @@ from app.models.challenge import Challenge
 from app.models.solve import Solve
 from app.schemas.challenge import ChallengeAdmin, ChallengeCreate, ChallengeUpdate
 from app.schemas.user import UserProfile, UserAdminUpdate
+from app.services.auth_service import AuthService
 from app.services.challenge_service import ChallengeService
 from app.api.deps import get_current_admin
 
@@ -81,18 +82,7 @@ async def admin_list_users(
     solves_map = {row.user_id: row.cnt for row in solves_res.all()}
 
     return [
-        UserProfile(
-            id=u.id,
-            username=u.username,
-            email=u.email,
-            nationality=u.nationality,
-            role=u.role,
-            score=u.score,
-            created_at=u.created_at,
-            last_connected_at=u.last_connected_at,
-            is_active=u.is_active,
-            solves_count=solves_map.get(u.id, 0),
-        )
+        AuthService.to_user_profile(u, solves_count=solves_map.get(u.id, 0))
         for u in users
     ]
 
@@ -127,15 +117,4 @@ async def admin_update_user(
     solves_res = await db.execute(solves_query)
     solves_count = solves_res.scalar() or 0
 
-    return UserProfile(
-        id=user.id,
-        username=user.username,
-        email=user.email,
-        nationality=user.nationality,
-        role=user.role,
-        score=user.score,
-        created_at=user.created_at,
-        last_connected_at=user.last_connected_at,
-        is_active=user.is_active,
-        solves_count=solves_count,
-    )
+    return AuthService.to_user_profile(user, solves_count=solves_count)

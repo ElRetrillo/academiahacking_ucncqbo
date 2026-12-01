@@ -40,7 +40,11 @@ def verify_flag(submitted_flag: str, expected_flag: str, expected_hash: Optional
     return False
 
 
-def create_access_token(subject: Union[str, Any], expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(
+    subject: Union[str, Any],
+    expires_delta: Optional[timedelta] = None,
+    scope: str = "access",
+) -> str:
     if expires_delta:
         expire = datetime.now(timezone.utc) + expires_delta
     else:
@@ -50,14 +54,17 @@ def create_access_token(subject: Union[str, Any], expires_delta: Optional[timede
         "exp": expire,
         "sub": str(subject),
         "iat": datetime.now(timezone.utc),
+        "scope": scope,
     }
     encoded_jwt = jwt.encode(to_encode, settings.JWT_SECRET, algorithm=settings.JWT_ALGORITHM)
     return encoded_jwt
 
 
-def decode_token(token: str) -> Optional[str]:
+def decode_token(token: str, expected_scope: str = "access") -> Optional[str]:
     try:
         payload = jwt.decode(token, settings.JWT_SECRET, algorithms=[settings.JWT_ALGORITHM])
+        if expected_scope and payload.get("scope") != expected_scope:
+            return None
         return payload.get("sub")
     except JWTError:
         return None
